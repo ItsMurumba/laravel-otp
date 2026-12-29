@@ -2,8 +2,8 @@
 
 namespace Itsmurumba\Otp\Services;
 
-use Illuminate\Support\Facades\Cache;
-use Carbon\Carbon;
+use Illuminate\Support\Facades\RateLimiter as LaravelRateLimiter;
+use Illuminate\Support\Str;
 
 class RateLimiter
 {
@@ -40,10 +40,7 @@ class RateLimiter
      */
     public function tooManyAttempts(string $identifier): bool
     {
-        $key = $this->getKey($identifier);
-        $attempts = Cache::get($key, 0);
-
-        return $attempts >= $this->maxAttempts;
+        return LaravelRateLimiter::tooManyAttempts($this->getKey($identifier), $this->maxAttempts);
     }
 
     /**
@@ -54,12 +51,19 @@ class RateLimiter
      */
     public function hit(string $identifier): int
     {
-        $key = $this->getKey($identifier);
-        $attempts = Cache::get($key, 0) + 1;
+        return LaravelRateLimiter::hit($this->getKey($identifier), $this->decayMinutes * 60);
+    }
 
-        Cache::put($key, $attempts, Carbon::now()->addMinutes($this->decayMinutes));
-
-        return $attempts;
+    /**
+     * Count an attempt and report whether it is within the limit. Counting comes first, so
+     * attempts made at the same moment can't all pass on the same count.
+     *
+     * @param string $identifier
+     * @return bool
+     */
+    public function attempt(string $identifier): bool
+    {
+        return !$this->tooManyAttempts($identifier) && $this->hit($identifier) <= $this->maxAttempts;
     }
 
     /**
@@ -70,10 +74,7 @@ class RateLimiter
      */
     public function remaining(string $identifier): int
     {
-        $key = $this->getKey($identifier);
-        $attempts = Cache::get($key, 0);
-
-        return max(0, $this->maxAttempts - $attempts);
+        return max(0, LaravelRateLimiter::remaining($this->getKey($identifier), $this->maxAttempts));
     }
 
     /**
@@ -84,18 +85,19 @@ class RateLimiter
      */
     public function reset(string $identifier): void
     {
-        Cache::forget($this->getKey($identifier));
+        LaravelRateLimiter::clear($this->getKey($identifier));
     }
 
     /**
-     * Get the cache key for the identifier
+     * Get the cache key for the identifier. Spellings a database may treat as equal (case,
+     * accents, surrounding spaces) share one key, so they share one limit.
      *
      * @param string $identifier
      * @return string
      */
     protected function getKey(string $identifier): string
     {
-        return $this->prefix . $identifier;
+        return $this->prefix . Str::transliterate(Str::lower(trim($identifier)));
     }
 
     /**
@@ -121,4 +123,4 @@ class RateLimiter
         $this->decayMinutes = $minutes;
         return $this;
     }
-} 
+}

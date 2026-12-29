@@ -10,6 +10,7 @@ use Itsmurumba\Otp\Models\Otp;
 use Itsmurumba\Otp\Exceptions\InvalidChannelException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Carbon\Carbon;
+use RuntimeException;
 
 class OtpService
 {
@@ -132,38 +133,38 @@ class OtpService
     {
         $channels = $channels ?? config('otp.default_channels', 'sms');
 
-        if ($this->rateLimiter->tooManyAttempts($recipient)) {
+        $channelNames = is_array($channels) ? $channels : [$channels];
+
+        foreach ($channelNames as $channel) {
+            if (!isset($this->channels[$channel])) {
+                throw new InvalidChannelException("Channel {$channel} is not registered.");
+            }
+        }
+
+        if (!$this->rateLimiter->attempt($recipient)) {
             throw new RateLimitExceededException(
                 "Too many OTP attempts. Please try again later.",
                 $this->rateLimiter->remaining($recipient)
             );
         }
 
-        // Generate OTP
         $otp = $this->generator->generate($this->length);
+        $hash = $this->hash($otp);
 
-        // Store in database
+        // Only the newest code works
+        Otp::forIdentifier($recipient)->valid()->update(['expires_at' => Carbon::now()]);
+
         Otp::create([
             'identifier' => $recipient,
-            'code' => $this->hash($otp),
-            'channel' => is_array($channels) ? implode(',', $channels) : $channels,
+            'code' => $hash,
+            'channel' => implode(',', $channelNames),
             'expires_at' => Carbon::now()->addMinutes($this->expiresIn),
         ]);
 
-        // Send via channels
-        $channels = is_array($channels) ? $channels : [$channels];
-        
-        foreach ($channels as $channel) {
-            if (!isset($this->channels[$channel])) {
-                throw new InvalidChannelException("Channel {$channel} is not registered.");
-            }
-            
+        foreach ($channelNames as $channel) {
             $this->channels[$channel]->send($recipient, $otp, $data);
         }
 
-        // Increment rate limit counter
-        $this->rateLimiter->hit($recipient);
-        
         return $otp;
     }
 
@@ -177,20 +178,18 @@ class OtpService
      */
     public function verify(string $identifier, string $otp): bool
     {
-        if ($this->verifyRateLimiter->tooManyAttempts($identifier)) {
+        if (!$this->verifyRateLimiter->attempt($identifier)) {
             throw new RateLimitExceededException(
                 "Too many OTP verification attempts. Please try again later.",
                 $this->verifyRateLimiter->remaining($identifier)
             );
         }
 
-        $otpRecord = Otp::forIdentifier($identifier)
-            ->valid()
-            ->where('code', $this->hash($otp))
-            ->first();
+        $otpRecord = Otp::forIdentifier($identifier)->latest('id')->first();
 
-        if (!$otpRecord) {
-            $this->verifyRateLimiter->hit($identifier);
+        if (!$otpRecord?->isValid()
+            || !hash_equals($otpRecord->code, $this->hash($otp))
+            || !$otpRecord->markAsVerified()) {
             return false;
         }
 
@@ -198,18 +197,26 @@ class OtpService
         $this->rateLimiter->reset($identifier);
         $this->verifyRateLimiter->reset($identifier);
 
-        return $otpRecord->markAsVerified();
+        return true;
     }
 
     /**
-     * Hash an OTP code for storage/comparison
+     * Hash an OTP code for storage/comparison. Keyed with the application key, because a
+     * plain digest of a short code can be reversed by trying every code.
      *
      * @param string $otp
      * @return string
+     * @throws RuntimeException
      */
     private function hash(string $otp): string
     {
-        return hash('sha256', $otp);
+        $key = config('app.key');
+
+        if (empty($key)) {
+            throw new RuntimeException('Set an application key (APP_KEY) before using one-time codes.');
+        }
+
+        return hash_hmac('sha256', $otp, $key);
     }
 
     /**
@@ -223,4 +230,4 @@ class OtpService
             ->orWhere('verified', true)
             ->delete();
     }
-} 
+}

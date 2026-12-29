@@ -159,7 +159,18 @@ $otp = $otpService->generateAndSend('+1234567890', ['sms', 'whatsapp']);
 $isValid = $otpService->verify('+1234567890', $otp);
 ```
 
-`verify()` checks the code against the stored, non-expired, unverified OTP for that identifier and marks it as verified on success. Verification attempts are rate-limited independently from generation (same `rateLimit()`/`rate_limit` config), throwing `RateLimitExceededException` once the limit is hit — this stops brute-forcing a code before it expires.
+`verify()` checks the code against the newest one sent to that identifier and returns `true` once. It returns `false` for a wrong, expired, used or replaced code.
+
+- **Only the newest code works.** Sending another code cancels the earlier one.
+- **Tries are limited.** `rate_limit` in `config/otp.php` (3 in 15 minutes by default) applies to sending and to checking, counted separately. Past the limit, both throw `RateLimitExceededException`, so catch it around `verify()` too. A new code does not reset the count of tries; a correct one does.
+- **Codes are stored as a keyed hash.** This needs `APP_KEY`. Changing the key cancels codes already sent.
+- **Limits live in the cache.** Use a store that all your servers share, such as Redis or the database, not `array`.
+
+`generateAndSend()` returns the code so you can test with it. Never send it back to the browser.
+
+### Upgrading from v0.0.1-rc.1
+
+Nothing in the API changed and there is no migration. Codes sent just before the upgrade stop working, so those people need a new one.
 
 ## Testing
 
