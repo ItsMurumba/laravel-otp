@@ -190,6 +190,8 @@ The reason is in your log, not in the exception.
 
 **Changed after v0.0.1:** before, `generateAndSend()` returned the code as if it had been sent.
 
+**Changed after v0.0.1:** before, a failed connection logged the address it tried, and so your Telegram bot token or Slack webhook. Search your old logs for `Failed to send OTP` lines that contain an address. If a Telegram line does, get a new token from BotFather. If a Slack line does, create a new webhook and remove the old one. Check the SMS and WhatsApp lines too if your provider's address holds a secret.
+
 ### OTP Verification
 
 ```php
