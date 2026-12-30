@@ -3,8 +3,10 @@
 namespace Itsmurumba\Otp;
 
 use Illuminate\Support\ServiceProvider;
+use Itsmurumba\Hostpinnacle\Hostpinnacle;
 use Itsmurumba\Otp\Services\OtpService;
 use Itsmurumba\Otp\Channels\EmailChannel;
+use Itsmurumba\Otp\Channels\HostpinnacleChannel;
 use Itsmurumba\Otp\Channels\SlackChannel;
 use Itsmurumba\Otp\Channels\WhatsAppChannel;
 use Itsmurumba\Otp\Channels\TelegramChannel;
@@ -68,6 +70,9 @@ class OtpServiceProvider extends ServiceProvider
             $service->registerChannel(new SlackChannel());
             $service->registerChannel(new WhatsAppChannel());
             $service->registerChannel(new TelegramChannel());
+            if (class_exists(Hostpinnacle::class)) {
+                $service->registerChannel(new HostpinnacleChannel());
+            }
             return $service;
         });
     }

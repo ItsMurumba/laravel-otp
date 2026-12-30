@@ -1,10 +1,10 @@
 # Laravel OTP
 
-A flexible and feature-rich Laravel package for generating and sending One-Time Passwords (OTP) through multiple channels including Email, SMS, WhatsApp, Telegram, and Slack.
+A flexible and feature-rich Laravel package for generating and sending One-Time Passwords (OTP) through multiple channels including Email, SMS, Hostpinnacle SMS, WhatsApp, Telegram, and Slack.
 
 ## Features
 
-- 📱 Multiple delivery channels (Email, SMS, WhatsApp, Telegram, Slack)
+- 📱 Multiple delivery channels (Email, SMS, Hostpinnacle SMS, WhatsApp, Telegram, Slack)
 - 🔢 Configurable OTP formats (numeric, alphanumeric)
 - ⏱️ Customizable expiration time
 - 🔄 Easy channel switching
@@ -55,6 +55,11 @@ The package supports the following channels, each requiring specific configurati
 
 - Requires SMS API credentials
 - Configure `SMS_API_KEY` and `SMS_API_URL`
+
+#### Hostpinnacle SMS
+
+- Requires the Hostpinnacle package: `composer require itsmurumba/laravel-hostpinnacle`. The channel is there only when that package is installed.
+- Configure `HOSTPINNACLE_API_KEY`, `HOSTPINNACLE_SENDER_ID`, `HOSTPINNACLE_LOGIN_USERNAME`, `HOSTPINNACLE_LOGIN_PASSWORD` and `HOSTPINNACLE_BASE_URL`
 
 #### WhatsApp
 
@@ -116,6 +121,16 @@ use Itsmurumba\Otp\Channels\SmsChannel;
 
 $channel = new SmsChannel();
 $result = $channel->send('+1234567890', '123456');
+```
+
+#### Hostpinnacle SMS
+
+Use one phone number with its country code, with or without `+`. `{otp}` in the message is replaced by the code.
+
+```php
+$otp = otp()->generateAndSend('+254700000000', 'hostpinnacle', [
+    'message' => 'Your Acme code is {otp}. It expires in 5 minutes.',
+]);
 ```
 
 #### WhatsApp
