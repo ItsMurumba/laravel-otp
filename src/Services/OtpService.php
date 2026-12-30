@@ -80,31 +80,34 @@ class OtpService
     }
 
     /**
-     * Set the OTP length
+     * Get a copy of the service with another OTP length. The service is shared, so changing it
+     * would carry over to later calls.
      *
      * @param int $length
      * @return self
      */
     public function length(int $length): self
     {
-        $this->length = $length;
-        return $this;
+        $copy = clone $this;
+        $copy->length = $length;
+        return $copy;
     }
 
     /**
-     * Set the OTP expiration time
+     * Get a copy of the service with another OTP expiration time
      *
      * @param int $minutes
      * @return self
      */
     public function expiresIn(int $minutes): self
     {
-        $this->expiresIn = $minutes;
-        return $this;
+        $copy = clone $this;
+        $copy->expiresIn = $minutes;
+        return $copy;
     }
 
     /**
-     * Set rate limiting parameters
+     * Get a copy of the service with other rate limiting parameters
      *
      * @param int $maxAttempts
      * @param int $decayMinutes
@@ -112,11 +115,12 @@ class OtpService
      */
     public function rateLimit(int $maxAttempts, int $decayMinutes): self
     {
-        $this->rateLimiter->maxAttempts($maxAttempts)
+        $copy = clone $this;
+        $copy->rateLimiter = (clone $this->rateLimiter)->maxAttempts($maxAttempts)
             ->decayMinutes($decayMinutes);
-        $this->verifyRateLimiter->maxAttempts($maxAttempts)
+        $copy->verifyRateLimiter = (clone $this->verifyRateLimiter)->maxAttempts($maxAttempts)
             ->decayMinutes($decayMinutes);
-        return $this;
+        return $copy;
     }
 
     /**

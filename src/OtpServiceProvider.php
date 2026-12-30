@@ -57,8 +57,8 @@ class OtpServiceProvider extends ServiceProvider
                 default => new NumericGenerator(),
             };
 
-            $service = new OtpService($generator);
-            $service->length(config('otp.length', 6))
+            $service = (new OtpService($generator))
+                ->length(config('otp.length', 6))
                 ->expiresIn(config('otp.expires_in', 5))
                 ->rateLimit(
                     config('otp.rate_limit.max_attempts', 3),
