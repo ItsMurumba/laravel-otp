@@ -36,7 +36,11 @@
     },
     "require-dev": {
         "pestphp/pest": "^3.8",
-        "orchestra/testbench": "^11.0"
+        "orchestra/testbench": "^11.0",
+        "itsmurumba/laravel-hostpinnacle": "^0.0.6"
+    },
+    "suggest": {
+        "itsmurumba/laravel-hostpinnacle": "Needed for the hostpinnacle SMS channel (^0.0.6)."
     },
     "scripts": {
         "test": "vendor/bin/pest",

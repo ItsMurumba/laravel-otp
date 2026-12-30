@@ -4,7 +4,7 @@ Guidance for AI-assisted development on this package.
 
 ## What this is
 
-A Laravel package (`itsmurumba/laravel-otp`) that generates and sends OTPs through pluggable channels (email, SMS, WhatsApp, Telegram, Slack). Not an application — there's no `app/`, only a `src/` library consumed by a host Laravel app via `OtpServiceProvider`.
+A Laravel package (`itsmurumba/laravel-otp`) that generates and sends OTPs through pluggable channels (email, SMS, Hostpinnacle, WhatsApp, Telegram, Slack). Not an application — there's no `app/`, only a `src/` library consumed by a host Laravel app via `OtpServiceProvider`.
 
 ## Architecture
 
