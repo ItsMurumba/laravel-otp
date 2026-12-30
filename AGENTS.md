@@ -47,5 +47,6 @@ Do these in that order — a channel without config/tests/docs is exactly the ki
 ## Conventions
 
 - Follow `Contribution.md` for PR process (one feature per branch/PR, tests required, README updated).
+- No AI attribution: no `Co-Authored-By`, session link or "Generated with" line in commits or pull requests, and never an AI tool as a commit's author. `.github/workflows/authorship.yml` checks it.
 - No comments explaining *what* code does — only non-obvious *why* (a workaround, a subtle invariant).
 - Don't add speculative abstractions (interfaces with one implementation, config for values that never change) — this package intentionally stays small.
