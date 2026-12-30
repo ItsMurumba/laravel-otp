@@ -94,8 +94,7 @@ test('it fails verification for an incorrect otp', function () {
 });
 
 test('it enforces rate limiting', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
 
     $service->generateAndSend($recipient);
@@ -105,8 +104,7 @@ test('it enforces rate limiting', function () {
 })->throws(RateLimitExceededException::class);
 
 test('it rate limits verification attempts independently from generation', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
 
     $otp = $service->generateAndSend($recipient);
@@ -133,6 +131,34 @@ test('it resolves a container instance wired from config', function () {
 
     expect(fn () => $service->generateAndSend($recipient))
         ->toThrow(RateLimitExceededException::class);
+});
+
+test('settings chained on one call do not affect the next', function () {
+    config([
+        'otp.length' => 4,
+        'otp.expires_in' => 3,
+        'otp.rate_limit' => ['max_attempts' => 2, 'decay_minutes' => 15],
+    ]);
+    $this->freezeSecond();
+
+    $first = app('otp')->length(8)->expiresIn(30)->rateLimit(1, 60)->generateAndSend('+1234567890');
+    expect($first)->toHaveLength(8);
+    expect(Otp::latest('id')->first()->expires_at->equalTo(now()->addMinutes(30)))->toBeTrue();
+
+    $second = app('otp')->generateAndSend('+1234567890');
+    expect($second)->toHaveLength(4);
+    expect(Otp::latest('id')->first()->expires_at->equalTo(now()->addMinutes(3)))->toBeTrue();
+
+    expect(fn () => app('otp')->generateAndSend('+1234567890'))->toThrow(RateLimitExceededException::class);
+});
+
+test('a limit chained on one call does not change the limit on checking', function () {
+    config(['otp.rate_limit' => ['max_attempts' => 1, 'decay_minutes' => 15]]);
+
+    app('otp')->rateLimit(50, 15)->generateAndSend('+1234567890');
+
+    expect(app('otp')->verify('+1234567890', 'wrong-1'))->toBeFalse();
+    expect(fn () => app('otp')->verify('+1234567890', 'wrong-2'))->toThrow(RateLimitExceededException::class);
 });
 
 test('it falls back to the configured default channel when none is given', function () {
@@ -203,8 +229,7 @@ test('only one of two simultaneous checks can use a code', function () {
 });
 
 test('a new code does not clear the count of wrong tries', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
 
     $service->generateAndSend($recipient);
@@ -217,8 +242,7 @@ test('a new code does not clear the count of wrong tries', function () {
 });
 
 test('wrong tries are forgotten once the window passes', function () {
-    $service = new OtpService();
-    $service->rateLimit(1, 15);
+    $service = (new OtpService())->rateLimit(1, 15);
     $recipient = '+1234567890';
     $service->verify($recipient, 'wrong-1');
 
@@ -229,8 +253,7 @@ test('wrong tries are forgotten once the window passes', function () {
 });
 
 test('an unregistered channel leaves the current code and the send limit untouched', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
     $otp = $service->generateAndSend($recipient);
 
@@ -253,8 +276,7 @@ test('a code sent to one address does not work for another the database treats a
 });
 
 test('a correct code does not clear the wrong tries of a look-alike address', function () {
-    $service = new OtpService();
-    $service->rateLimit(1, 15);
+    $service = (new OtpService())->rateLimit(1, 15);
     $service->verify('jose@example.com', 'wrong-1');
 
     $service->verify('josé@example.com', $service->generateAndSend('josé@example.com'));
@@ -265,8 +287,7 @@ test('a correct code does not clear the wrong tries of a look-alike address', fu
 
 test('a refused check does not put the code in the stack trace', function () {
     ini_set('zend.exception_ignore_args', '0');
-    $service = new OtpService();
-    $service->rateLimit(1, 15);
+    $service = (new OtpService())->rateLimit(1, 15);
     $service->verify('+1234567890', '493817');
 
     try {

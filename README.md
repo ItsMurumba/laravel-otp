@@ -103,6 +103,10 @@ $otp = $otpService->length(6)
 $isValid = $otpService->verify('recipient@example.com', $otp);
 ```
 
+`length()`, `expiresIn()` and `rateLimit()` apply only to the calls chained after them. Everything else uses `config/otp.php`. `rateLimit()` also covers checking codes, so chain it before `verify()` too if you change it in code.
+
+**Changed after v0.0.1:** before, they changed the shared service for good. Code such as `$service->rateLimit(2, 15);` that ignores the result no longer has any effect: chain the next call or write `$service = $service->rateLimit(2, 15);`.
+
 ### Channel-Specific Usage
 
 #### Email
