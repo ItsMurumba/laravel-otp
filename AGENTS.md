@@ -39,6 +39,9 @@ Do these in that order — a channel without config/tests/docs is exactly the ki
 - **Mail testing**: `Mail::fake()` + `Mail::assertSent()` only records real `Mailable` instances (see `src/Mail/OtpMail.php`) — the legacy `Mail::send($view, $data, $closure)` style is invisible to `MailFake` in modern Laravel and will silently no-op in tests.
 - **`otp` binding name**: the singleton is registered as `'otp'` (`app('otp')`), not `'laravel-otp'` or the FQCN — `app(OtpService::class)` will construct a fresh instance with no channels registered instead of resolving the configured singleton.
 - **Config values do nothing until wired**: adding a key to `config/otp.php` (or an env var to `.env.example`) doesn't make it take effect — `OtpServiceProvider::register()` has to explicitly read it and pass it into `OtpService` (see `length()`/`expiresIn()`/`rateLimit()` calls there). This bit us twice already (`SMS_API_KEY`/`SMS_API_URL`, then `length`/`expires_in`/`default_channels`/`rate_limit`) — when adding a config key, grep for `config('otp.` to confirm something actually reads it before considering the feature done.
+- **Count a try before checking it**: `OtpService` calls `RateLimiter::attempt()`, which counts first. Checking the limit, comparing, then counting lets simultaneous requests past the limit.
+- **Don't trust the database to match identifiers exactly**: MySQL's default collations treat `josé@` and `jose@`, or added invisible characters, as equal. `verify()` compares `RateLimiter::getKey()` of the stored and given identifier as well.
+- **Never log a provider's reply**: it may repeat the message, and so the code. Log the status only.
 
 ## Conventions
 
