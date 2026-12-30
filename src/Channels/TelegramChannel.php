@@ -35,7 +35,6 @@ class TelegramChannel implements ChannelInterface
 
             if (!$response->successful()) {
                 Log::error('Failed to send Telegram OTP', [
-                    'response' => $response->json(),
                     'status' => $response->status(),
                 ]);
                 return false;

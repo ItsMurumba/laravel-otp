@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "56fc0cc593b3f5d421f7a76322921988",
+    "content-hash": "aee6f619c6de13b43561762bb9a1d03a",
     "packages": [
         {
             "name": "brick/math",
@@ -5750,12 +5750,12 @@
             "version": "v5.6.4",
             "source": {
                 "type": "git",
-                "url": "https://github.com/vlucas/phpdotenv.git",
+                "url": "https://github.com/phpdotenv/phpdotenv.git",
                 "reference": "416df702837983f8d5ff48c9c3fee4f5f57b980b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vlucas/phpdotenv/zipball/416df702837983f8d5ff48c9c3fee4f5f57b980b",
+                "url": "https://api.github.com/repos/phpdotenv/phpdotenv/zipball/416df702837983f8d5ff48c9c3fee4f5f57b980b",
                 "reference": "416df702837983f8d5ff48c9c3fee4f5f57b980b",
                 "shasum": ""
             },
@@ -6368,6 +6368,68 @@
                 "source": "https://github.com/hamcrest/hamcrest-php/tree/v2.1.1"
             },
             "time": "2025-04-30T06:54:44+00:00"
+        },
+        {
+            "name": "itsmurumba/laravel-hostpinnacle",
+            "version": "v0.0.6",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/ItsMurumba/laravel-hostpinnacle.git",
+                "reference": "df2ff2c90ee85bef5ef4ec447d0dc7adf8167d42"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/ItsMurumba/laravel-hostpinnacle/zipball/df2ff2c90ee85bef5ef4ec447d0dc7adf8167d42",
+                "reference": "df2ff2c90ee85bef5ef4ec447d0dc7adf8167d42",
+                "shasum": ""
+            },
+            "require": {
+                "illuminate/support": "^5.0|^6.0|^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
+                "php": "^7.1|^8.0|^8.1|^8.2|^8.3"
+            },
+            "require-dev": {
+                "orchestra/testbench": "^4.0|^5.0|^6.0|^7.0|^8.0|^9.0|^10.0|^11.0",
+                "pestphp/pest": "^4.0",
+                "pestphp/pest-plugin-laravel": "^4.0"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "aliases": {
+                        "Hostpinnacle": "Itsmurumba\\Hostpinnacle\\Facades\\Hostpinnacle"
+                    },
+                    "providers": [
+                        "Itsmurumba\\Hostpinnacle\\HostpinnacleServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Itsmurumba\\Hostpinnacle\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "ItsMurumba",
+                    "email": "kevmurumba@gmail.com"
+                }
+            ],
+            "description": "Laravel Package for Hostpinnacle SMS API",
+            "keywords": [
+                "hostpinnacle",
+                "itsmurumba",
+                "laravel"
+            ],
+            "support": {
+                "issues": "https://github.com/ItsMurumba/laravel-hostpinnacle/issues",
+                "source": "https://github.com/ItsMurumba/laravel-hostpinnacle/tree/v0.0.6"
+            },
+            "time": "2026-09-14T19:33:35+00:00",
+            "published-time": "2026-09-14T19:34:39+00:00"
         },
         {
             "name": "jean85/pretty-package-versions",
@@ -9765,8 +9827,8 @@
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
-        "php": "^7.1|^8.0|^8.1|^8.2"
+        "php": "^8.2"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

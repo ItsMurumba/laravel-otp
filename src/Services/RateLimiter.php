@@ -2,8 +2,7 @@
 
 namespace Itsmurumba\Otp\Services;
 
-use Illuminate\Support\Facades\Cache;
-use Carbon\Carbon;
+use Illuminate\Support\Facades\RateLimiter as LaravelRateLimiter;
 
 class RateLimiter
 {
@@ -23,6 +22,16 @@ class RateLimiter
     protected $decayMinutes = 15;
 
     /**
+     * Create a new rate limiter instance
+     *
+     * @param string $prefix Cache key prefix, so separate limiters (e.g. generate vs verify) don't share a bucket
+     */
+    public function __construct(string $prefix = 'otp:rate-limit:')
+    {
+        $this->prefix = $prefix;
+    }
+
+    /**
      * Check if the identifier has exceeded the rate limit
      *
      * @param string $identifier
@@ -30,10 +39,7 @@ class RateLimiter
      */
     public function tooManyAttempts(string $identifier): bool
     {
-        $key = $this->getKey($identifier);
-        $attempts = Cache::get($key, 0);
-
-        return $attempts >= $this->maxAttempts;
+        return LaravelRateLimiter::tooManyAttempts($this->getKey($identifier), $this->maxAttempts);
     }
 
     /**
@@ -44,12 +50,19 @@ class RateLimiter
      */
     public function hit(string $identifier): int
     {
-        $key = $this->getKey($identifier);
-        $attempts = Cache::get($key, 0) + 1;
+        return LaravelRateLimiter::hit($this->getKey($identifier), $this->decayMinutes * 60);
+    }
 
-        Cache::put($key, $attempts, Carbon::now()->addMinutes($this->decayMinutes));
-
-        return $attempts;
+    /**
+     * Count an attempt and report whether it is within the limit. Counting comes first, so
+     * attempts made at the same moment can't all pass on the same count.
+     *
+     * @param string $identifier
+     * @return bool
+     */
+    public function attempt(string $identifier): bool
+    {
+        return !$this->tooManyAttempts($identifier) && $this->hit($identifier) <= $this->maxAttempts;
     }
 
     /**
@@ -60,10 +73,7 @@ class RateLimiter
      */
     public function remaining(string $identifier): int
     {
-        $key = $this->getKey($identifier);
-        $attempts = Cache::get($key, 0);
-
-        return max(0, $this->maxAttempts - $attempts);
+        return max(0, LaravelRateLimiter::remaining($this->getKey($identifier), $this->maxAttempts));
     }
 
     /**
@@ -74,18 +84,27 @@ class RateLimiter
      */
     public function reset(string $identifier): void
     {
-        Cache::forget($this->getKey($identifier));
+        LaravelRateLimiter::clear($this->getKey($identifier));
     }
 
     /**
-     * Get the cache key for the identifier
+     * Get the cache key for the identifier. Spellings of one address or phone number share a
+     * key, so they share one limit. Look-alikes that can belong to different people (accents,
+     * negative chat ids) must not, or one person could clear another's count.
      *
      * @param string $identifier
      * @return string
      */
-    protected function getKey(string $identifier): string
+    public function getKey(string $identifier): string
     {
-        return $this->prefix . $identifier;
+        $key = strtolower(preg_replace('/[\s\p{Z}\p{C}]+/u', '', $identifier) ?? $identifier);
+
+        if (preg_match('/^\+?[\d(][\d().-]*$/D', $key)) {
+            $key = preg_replace('/\D/', '', $key);
+        }
+
+        // Hashed because Laravel's limiter strips accents from its keys
+        return $this->prefix . hash('sha256', $key);
     }
 
     /**
@@ -111,4 +130,4 @@ class RateLimiter
         $this->decayMinutes = $minutes;
         return $this;
     }
-} 
+}
