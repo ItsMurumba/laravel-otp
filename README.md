@@ -163,6 +163,7 @@ $isValid = $otpService->verify('+1234567890', $otp);
 
 - **Only the newest code works.** Sending another code cancels the earlier one.
 - **Tries are limited.** `rate_limit` in `config/otp.php` (3 in 15 minutes by default) applies to sending and to checking, counted separately. Past the limit, both throw `RateLimitExceededException`, so catch it around `verify()` too. A new code does not reset the count of tries; a correct one does.
+- **Spellings share one limit.** Case, spaces and phone punctuation (`+`, brackets, dashes) are ignored when counting. Still save and pass each phone number in one format: `0712…` and `254712…` count as two people.
 - **Codes are stored as a keyed hash.** This needs `APP_KEY`. Changing the key cancels codes already sent.
 - **Limits live in the cache.** Use a store that all your servers share, such as Redis or the database, not `array`.
 

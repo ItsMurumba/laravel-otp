@@ -176,7 +176,7 @@ class OtpService
      * @return bool
      * @throws RateLimitExceededException
      */
-    public function verify(string $identifier, string $otp): bool
+    public function verify(string $identifier, #[\SensitiveParameter] string $otp): bool
     {
         if (!$this->verifyRateLimiter->attempt($identifier)) {
             throw new RateLimitExceededException(
@@ -187,7 +187,9 @@ class OtpService
 
         $otpRecord = Otp::forIdentifier($identifier)->latest('id')->first();
 
+        // The database may match a different identifier, e.g. MySQL ignores accents by default
         if (!$otpRecord?->isValid()
+            || $this->verifyRateLimiter->getKey($otpRecord->identifier) !== $this->verifyRateLimiter->getKey($identifier)
             || !hash_equals($otpRecord->code, $this->hash($otp))
             || !$otpRecord->markAsVerified()) {
             return false;
@@ -208,7 +210,7 @@ class OtpService
      * @return string
      * @throws RuntimeException
      */
-    private function hash(string $otp): string
+    private function hash(#[\SensitiveParameter] string $otp): string
     {
         $key = config('app.key');
 

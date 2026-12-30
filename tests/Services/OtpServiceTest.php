@@ -7,7 +7,11 @@ use Itsmurumba\Otp\Exceptions\InvalidChannelException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Itsmurumba\Otp\Mail\OtpMail;
 use Itsmurumba\Otp\Models\Otp;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 test('it generates and sends an OTP via the default sms channel', function () {
     $service = new OtpService();
@@ -210,6 +214,46 @@ test('an unregistered channel leaves the current code and the send limit untouch
         ->toThrow(InvalidChannelException::class);
     expect(Otp::count())->toBe(1);
     expect($service->verify($recipient, $otp))->toBeTrue();
+});
+
+test('a code sent to one address does not work for another the database treats as equal', function () {
+    // MySQL's default collations ignore accents, so stand in for one here
+    DB::connection()->getPdo()->sqliteCreateCollation('loose', fn ($a, $b) => strcmp(Str::ascii($a), Str::ascii($b)));
+    Schema::table('otps', fn (Blueprint $table) => $table->string('identifier')->collation('loose')->change());
+    $service = new OtpService();
+
+    $otp = $service->generateAndSend('josé@example.com');
+
+    expect($service->verify('jose@example.com', $otp))->toBeFalse();
+    expect($service->verify('josé@example.com', $otp))->toBeTrue();
+});
+
+test('a correct code does not clear the wrong tries of a look-alike address', function () {
+    $service = new OtpService();
+    $service->rateLimit(1, 15);
+    $service->verify('jose@example.com', 'wrong-1');
+
+    $service->verify('josé@example.com', $service->generateAndSend('josé@example.com'));
+
+    expect(fn () => $service->verify('jose@example.com', 'wrong-2'))
+        ->toThrow(RateLimitExceededException::class);
+});
+
+test('a refused check does not put the code in the stack trace', function () {
+    ini_set('zend.exception_ignore_args', '0');
+    $service = new OtpService();
+    $service->rateLimit(1, 15);
+    $service->verify('+1234567890', '493817');
+
+    try {
+        $service->verify('+1234567890', '493817');
+    } catch (RateLimitExceededException $e) {
+        expect($e->getTraceAsString())->toContain('verify')->not->toContain('493817');
+
+        return;
+    }
+
+    $this->fail('The second check was not refused.');
 });
 
 test('it cleans up expired and verified otps', function () {

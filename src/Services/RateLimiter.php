@@ -3,7 +3,6 @@
 namespace Itsmurumba\Otp\Services;
 
 use Illuminate\Support\Facades\RateLimiter as LaravelRateLimiter;
-use Illuminate\Support\Str;
 
 class RateLimiter
 {
@@ -89,15 +88,23 @@ class RateLimiter
     }
 
     /**
-     * Get the cache key for the identifier. Spellings a database may treat as equal (case,
-     * accents, surrounding spaces) share one key, so they share one limit.
+     * Get the cache key for the identifier. Spellings of one address or phone number share a
+     * key, so they share one limit. Look-alikes that can belong to different people (accents,
+     * negative chat ids) must not, or one person could clear another's count.
      *
      * @param string $identifier
      * @return string
      */
-    protected function getKey(string $identifier): string
+    public function getKey(string $identifier): string
     {
-        return $this->prefix . Str::transliterate(Str::lower(trim($identifier)));
+        $key = strtolower(preg_replace('/[\s\p{Z}\p{C}]+/u', '', $identifier) ?? $identifier);
+
+        if (preg_match('/^\+?[\d(][\d().-]*$/D', $key)) {
+            $key = preg_replace('/\D/', '', $key);
+        }
+
+        // Hashed because Laravel's limiter strips accents from its keys
+        return $this->prefix . hash('sha256', $key);
     }
 
     /**
