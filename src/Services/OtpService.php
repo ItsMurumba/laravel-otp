@@ -8,6 +8,7 @@ use Itsmurumba\Otp\Generators\NumericGenerator;
 use Itsmurumba\Otp\Channels\SmsChannel;
 use Itsmurumba\Otp\Models\Otp;
 use Itsmurumba\Otp\Exceptions\InvalidChannelException;
+use Itsmurumba\Otp\Exceptions\OtpNotSentException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Carbon\Carbon;
 use RuntimeException;
@@ -128,6 +129,7 @@ class OtpService
      * @return string
      * @throws InvalidChannelException
      * @throws RateLimitExceededException
+     * @throws OtpNotSentException When no channel accepted the message
      */
     public function generateAndSend(string $recipient, $channels = null, array $data = []): string
     {
@@ -154,15 +156,23 @@ class OtpService
         // Only the newest code works
         Otp::forIdentifier($recipient)->valid()->update(['expires_at' => Carbon::now()]);
 
-        Otp::create([
+        $otpRecord = Otp::create([
             'identifier' => $recipient,
             'code' => $hash,
             'channel' => implode(',', $channelNames),
             'expires_at' => Carbon::now()->addMinutes($this->expiresIn),
         ]);
 
+        $sent = false;
+
         foreach ($channelNames as $channel) {
-            $this->channels[$channel]->send($recipient, $otp, $data);
+            $sent = $this->channels[$channel]->send($recipient, $otp, $data) || $sent;
+        }
+
+        if (!$sent) {
+            $otpRecord->update(['expires_at' => Carbon::now()->subSecond()]);
+
+            throw new OtpNotSentException('The code could not be sent through: ' . implode(', ', $channelNames) . '.');
         }
 
         return $otp;

@@ -2,16 +2,40 @@
 
 use Itsmurumba\Otp\Services\OtpService;
 use Itsmurumba\Otp\Channels\EmailChannel;
+use Itsmurumba\Otp\Contracts\ChannelInterface;
 use Itsmurumba\Otp\Contracts\GeneratorInterface;
 use Itsmurumba\Otp\Exceptions\InvalidChannelException;
+use Itsmurumba\Otp\Exceptions\OtpNotSentException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Itsmurumba\Otp\Mail\OtpMail;
 use Itsmurumba\Otp\Models\Otp;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+
+beforeEach(function () {
+    Http::fake();
+    config(['otp.channels.sms' => ['api_key' => 'test-api-key', 'api_url' => 'https://sms.test/send']]);
+});
+
+function serviceWithChannels(array $results): OtpService
+{
+    $generator = Mockery::mock(GeneratorInterface::class);
+    $generator->shouldReceive('generate')->andReturn('493817');
+    $service = new OtpService($generator);
+
+    foreach ($results as $name => $result) {
+        $channel = Mockery::mock(ChannelInterface::class);
+        $channel->shouldReceive('getName')->andReturn($name);
+        $channel->shouldReceive('send')->andReturn($result);
+        $service->registerChannel($channel);
+    }
+
+    return $service;
+}
 
 test('it generates and sends an OTP via the default sms channel', function () {
     $service = new OtpService();
@@ -254,6 +278,46 @@ test('a refused check does not put the code in the stack trace', function () {
     }
 
     $this->fail('The second check was not refused.');
+});
+
+test('it does not throw when at least one channel sends', function (array $results) {
+    $service = serviceWithChannels($results);
+
+    $otp = $service->generateAndSend('+1234567890', ['first', 'second']);
+
+    expect($service->verify('+1234567890', $otp))->toBeTrue();
+})->with([
+    'both send' => [['first' => true, 'second' => true]],
+    'only the first sends' => [['first' => true, 'second' => false]],
+    'only the second sends' => [['first' => false, 'second' => true]],
+]);
+
+test('it throws and cancels the code when no channel sends', function () {
+    $this->freezeSecond();
+    $service = serviceWithChannels(['first' => false, 'second' => false]);
+
+    expect(fn () => $service->generateAndSend('+1234567890', ['first', 'second']))
+        ->toThrow(function (OtpNotSentException $e) {
+            expect($e->getMessage())->toContain('first, second')->not->toContain('493817');
+        });
+
+    expect($service->verify('+1234567890', '493817'))->toBeFalse();
+});
+
+test('a code that could not be sent counts towards the sending limit', function () {
+    $service = serviceWithChannels(['first' => false])->rateLimit(1, 15);
+
+    expect(fn () => $service->generateAndSend('+1234567890', 'first'))->toThrow(OtpNotSentException::class);
+    expect(fn () => $service->generateAndSend('+1234567890', 'first'))->toThrow(RateLimitExceededException::class);
+});
+
+test('the exception for an unsent code does not hold the provider key', function () {
+    config(['otp.channels.sms' => ['api_key' => 'secret-key', 'api_url' => 'https://down.test/send']]);
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake(['*' => Http::response(['error' => 'bad key secret-key'], 401)]);
+
+    expect(fn () => (new OtpService())->generateAndSend('+1234567890'))
+        ->toThrow(fn (OtpNotSentException $e) => expect((string) $e)->not->toContain('secret-key'));
 });
 
 test('it cleans up expired and verified otps', function () {
