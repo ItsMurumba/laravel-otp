@@ -37,7 +37,6 @@ class SmsChannel implements ChannelInterface
 
             if (!$response->successful()) {
                 Log::error('Failed to send SMS OTP', [
-                    'response' => $response->json(),
                     'status' => $response->status(),
                 ]);
                 return false;

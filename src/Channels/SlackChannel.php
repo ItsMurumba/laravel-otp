@@ -35,7 +35,6 @@ class SlackChannel implements ChannelInterface
 
             if (!$response->successful()) {
                 Log::error('Failed to send Slack OTP', [
-                    'response' => $response->json(),
                     'status' => $response->status(),
                 ]);
                 return false;

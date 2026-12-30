@@ -48,11 +48,14 @@ class Otp extends Model
     }
 
     /**
-     * Mark the OTP as verified.
+     * Mark the OTP as verified. Returns false when it already was, so one code can't be used twice at once.
      */
     public function markAsVerified(): bool
     {
-        return $this->update(['verified' => true]);
+        $marked = static::whereKey($this->getKey())->where('verified', false)->update(['verified' => true]);
+        $this->forceFill(['verified' => true])->syncOriginalAttribute('verified');
+
+        return $marked === 1;
     }
 
     /**

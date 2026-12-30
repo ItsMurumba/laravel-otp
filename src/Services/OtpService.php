@@ -10,6 +10,7 @@ use Itsmurumba\Otp\Models\Otp;
 use Itsmurumba\Otp\Exceptions\InvalidChannelException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Carbon\Carbon;
+use RuntimeException;
 
 class OtpService
 {
@@ -39,6 +40,11 @@ class OtpService
     protected $rateLimiter;
 
     /**
+     * @var RateLimiter
+     */
+    protected $verifyRateLimiter;
+
+    /**
      * Create a new OTP service instance
      *
      * @param GeneratorInterface|null $generator
@@ -48,6 +54,7 @@ class OtpService
     {
         $this->generator = $generator ?? new NumericGenerator();
         $this->rateLimiter = $rateLimiter ?? new RateLimiter();
+        $this->verifyRateLimiter = new RateLimiter('otp:verify-rate-limit:');
         $this->registerDefaultChannels();
     }
 
@@ -107,6 +114,8 @@ class OtpService
     {
         $this->rateLimiter->maxAttempts($maxAttempts)
             ->decayMinutes($decayMinutes);
+        $this->verifyRateLimiter->maxAttempts($maxAttempts)
+            ->decayMinutes($decayMinutes);
         return $this;
     }
 
@@ -114,46 +123,48 @@ class OtpService
      * Generate and send OTP
      *
      * @param string $recipient
-     * @param string|array $channels
+     * @param string|array|null $channels Defaults to config('otp.default_channels') when omitted
      * @param array $data
      * @return string
      * @throws InvalidChannelException
      * @throws RateLimitExceededException
      */
-    public function generateAndSend(string $recipient, $channels = 'sms', array $data = []): string
+    public function generateAndSend(string $recipient, $channels = null, array $data = []): string
     {
-        if ($this->rateLimiter->tooManyAttempts($recipient)) {
+        $channels = $channels ?? config('otp.default_channels', 'sms');
+
+        $channelNames = is_array($channels) ? $channels : [$channels];
+
+        foreach ($channelNames as $channel) {
+            if (!isset($this->channels[$channel])) {
+                throw new InvalidChannelException("Channel {$channel} is not registered.");
+            }
+        }
+
+        if (!$this->rateLimiter->attempt($recipient)) {
             throw new RateLimitExceededException(
                 "Too many OTP attempts. Please try again later.",
                 $this->rateLimiter->remaining($recipient)
             );
         }
 
-        // Generate OTP
         $otp = $this->generator->generate($this->length);
-        
-        // Store in database
-        $otpRecord = Otp::create([
+        $hash = $this->hash($otp);
+
+        // Only the newest code works
+        Otp::forIdentifier($recipient)->valid()->update(['expires_at' => Carbon::now()]);
+
+        Otp::create([
             'identifier' => $recipient,
-            'code' => $otp,
-            'channel' => is_array($channels) ? implode(',', $channels) : $channels,
+            'code' => $hash,
+            'channel' => implode(',', $channelNames),
             'expires_at' => Carbon::now()->addMinutes($this->expiresIn),
         ]);
-        
-        // Send via channels
-        $channels = is_array($channels) ? $channels : [$channels];
-        
-        foreach ($channels as $channel) {
-            if (!isset($this->channels[$channel])) {
-                throw new InvalidChannelException("Channel {$channel} is not registered.");
-            }
-            
+
+        foreach ($channelNames as $channel) {
             $this->channels[$channel]->send($recipient, $otp, $data);
         }
 
-        // Increment rate limit counter
-        $this->rateLimiter->hit($recipient);
-        
         return $otp;
     }
 
@@ -163,22 +174,51 @@ class OtpService
      * @param string $identifier
      * @param string $otp
      * @return bool
+     * @throws RateLimitExceededException
      */
-    public function verify(string $identifier, string $otp): bool
+    public function verify(string $identifier, #[\SensitiveParameter] string $otp): bool
     {
-        $otpRecord = Otp::forIdentifier($identifier)
-            ->valid()
-            ->where('code', $otp)
-            ->first();
+        if (!$this->verifyRateLimiter->attempt($identifier)) {
+            throw new RateLimitExceededException(
+                "Too many OTP verification attempts. Please try again later.",
+                $this->verifyRateLimiter->remaining($identifier)
+            );
+        }
 
-        if (!$otpRecord) {
+        $otpRecord = Otp::forIdentifier($identifier)->latest('id')->first();
+
+        // The database may match a different identifier, e.g. MySQL ignores accents by default
+        if (!$otpRecord?->isValid()
+            || $this->verifyRateLimiter->getKey($otpRecord->identifier) !== $this->verifyRateLimiter->getKey($identifier)
+            || !hash_equals($otpRecord->code, $this->hash($otp))
+            || !$otpRecord->markAsVerified()) {
             return false;
         }
 
-        // Reset rate limit on successful verification
+        // Reset rate limits on successful verification
         $this->rateLimiter->reset($identifier);
+        $this->verifyRateLimiter->reset($identifier);
 
-        return $otpRecord->markAsVerified();
+        return true;
+    }
+
+    /**
+     * Hash an OTP code for storage/comparison. Keyed with the application key, because a
+     * plain digest of a short code can be reversed by trying every code.
+     *
+     * @param string $otp
+     * @return string
+     * @throws RuntimeException
+     */
+    private function hash(#[\SensitiveParameter] string $otp): string
+    {
+        $key = config('app.key');
+
+        if (empty($key)) {
+            throw new RuntimeException('Set an application key (APP_KEY) before using one-time codes.');
+        }
+
+        return hash_hmac('sha256', $otp, $key);
     }
 
     /**
@@ -192,4 +232,4 @@ class OtpService
             ->orWhere('verified', true)
             ->delete();
     }
-} 
+}
