@@ -153,6 +153,24 @@ Pass an array of channel names to send the same OTP through more than one channe
 $otp = $otpService->generateAndSend('+1234567890', ['sms', 'whatsapp']);
 ```
 
+### When a code can't be sent
+
+If no channel accepts the message, `generateAndSend()` throws `OtpNotSentException` and cancels the code. The request still counts towards the sending limit. If at least one channel accepts it, nothing is thrown.
+
+```php
+use Itsmurumba\Otp\Exceptions\OtpNotSentException;
+
+try {
+    otp()->generateAndSend('+1234567890', ['sms', 'whatsapp']);
+} catch (OtpNotSentException $e) {
+    return back()->withErrors(['phone' => 'We could not send your code. Please try again.']);
+}
+```
+
+The reason is in your log, not in the exception.
+
+**Changed after v0.0.1:** before, `generateAndSend()` returned the code as if it had been sent.
+
 ### OTP Verification
 
 ```php
