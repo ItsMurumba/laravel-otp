@@ -2,16 +2,40 @@
 
 use Itsmurumba\Otp\Services\OtpService;
 use Itsmurumba\Otp\Channels\EmailChannel;
+use Itsmurumba\Otp\Contracts\ChannelInterface;
 use Itsmurumba\Otp\Contracts\GeneratorInterface;
 use Itsmurumba\Otp\Exceptions\InvalidChannelException;
+use Itsmurumba\Otp\Exceptions\OtpNotSentException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Itsmurumba\Otp\Mail\OtpMail;
 use Itsmurumba\Otp\Models\Otp;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+
+beforeEach(function () {
+    Http::fake();
+    config(['otp.channels.sms' => ['api_key' => 'test-api-key', 'api_url' => 'https://sms.test/send']]);
+});
+
+function serviceWithChannels(array $results): OtpService
+{
+    $generator = Mockery::mock(GeneratorInterface::class);
+    $generator->shouldReceive('generate')->andReturn('493817');
+    $service = new OtpService($generator);
+
+    foreach ($results as $name => $result) {
+        $channel = Mockery::mock(ChannelInterface::class);
+        $channel->shouldReceive('getName')->andReturn($name);
+        $channel->shouldReceive('send')->andReturn($result);
+        $service->registerChannel($channel);
+    }
+
+    return $service;
+}
 
 test('it generates and sends an OTP via the default sms channel', function () {
     $service = new OtpService();
@@ -70,8 +94,7 @@ test('it fails verification for an incorrect otp', function () {
 });
 
 test('it enforces rate limiting', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
 
     $service->generateAndSend($recipient);
@@ -81,8 +104,7 @@ test('it enforces rate limiting', function () {
 })->throws(RateLimitExceededException::class);
 
 test('it rate limits verification attempts independently from generation', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
 
     $otp = $service->generateAndSend($recipient);
@@ -109,6 +131,34 @@ test('it resolves a container instance wired from config', function () {
 
     expect(fn () => $service->generateAndSend($recipient))
         ->toThrow(RateLimitExceededException::class);
+});
+
+test('settings chained on one call do not affect the next', function () {
+    config([
+        'otp.length' => 4,
+        'otp.expires_in' => 3,
+        'otp.rate_limit' => ['max_attempts' => 2, 'decay_minutes' => 15],
+    ]);
+    $this->freezeSecond();
+
+    $first = app('otp')->length(8)->expiresIn(30)->rateLimit(1, 60)->generateAndSend('+1234567890');
+    expect($first)->toHaveLength(8);
+    expect(Otp::latest('id')->first()->expires_at->equalTo(now()->addMinutes(30)))->toBeTrue();
+
+    $second = app('otp')->generateAndSend('+1234567890');
+    expect($second)->toHaveLength(4);
+    expect(Otp::latest('id')->first()->expires_at->equalTo(now()->addMinutes(3)))->toBeTrue();
+
+    expect(fn () => app('otp')->generateAndSend('+1234567890'))->toThrow(RateLimitExceededException::class);
+});
+
+test('a limit chained on one call does not change the limit on checking', function () {
+    config(['otp.rate_limit' => ['max_attempts' => 1, 'decay_minutes' => 15]]);
+
+    app('otp')->rateLimit(50, 15)->generateAndSend('+1234567890');
+
+    expect(app('otp')->verify('+1234567890', 'wrong-1'))->toBeFalse();
+    expect(fn () => app('otp')->verify('+1234567890', 'wrong-2'))->toThrow(RateLimitExceededException::class);
 });
 
 test('it falls back to the configured default channel when none is given', function () {
@@ -179,8 +229,7 @@ test('only one of two simultaneous checks can use a code', function () {
 });
 
 test('a new code does not clear the count of wrong tries', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
 
     $service->generateAndSend($recipient);
@@ -193,8 +242,7 @@ test('a new code does not clear the count of wrong tries', function () {
 });
 
 test('wrong tries are forgotten once the window passes', function () {
-    $service = new OtpService();
-    $service->rateLimit(1, 15);
+    $service = (new OtpService())->rateLimit(1, 15);
     $recipient = '+1234567890';
     $service->verify($recipient, 'wrong-1');
 
@@ -205,8 +253,7 @@ test('wrong tries are forgotten once the window passes', function () {
 });
 
 test('an unregistered channel leaves the current code and the send limit untouched', function () {
-    $service = new OtpService();
-    $service->rateLimit(2, 15);
+    $service = (new OtpService())->rateLimit(2, 15);
     $recipient = '+1234567890';
     $otp = $service->generateAndSend($recipient);
 
@@ -229,8 +276,7 @@ test('a code sent to one address does not work for another the database treats a
 });
 
 test('a correct code does not clear the wrong tries of a look-alike address', function () {
-    $service = new OtpService();
-    $service->rateLimit(1, 15);
+    $service = (new OtpService())->rateLimit(1, 15);
     $service->verify('jose@example.com', 'wrong-1');
 
     $service->verify('josé@example.com', $service->generateAndSend('josé@example.com'));
@@ -241,8 +287,7 @@ test('a correct code does not clear the wrong tries of a look-alike address', fu
 
 test('a refused check does not put the code in the stack trace', function () {
     ini_set('zend.exception_ignore_args', '0');
-    $service = new OtpService();
-    $service->rateLimit(1, 15);
+    $service = (new OtpService())->rateLimit(1, 15);
     $service->verify('+1234567890', '493817');
 
     try {
@@ -254,6 +299,46 @@ test('a refused check does not put the code in the stack trace', function () {
     }
 
     $this->fail('The second check was not refused.');
+});
+
+test('it does not throw when at least one channel sends', function (array $results) {
+    $service = serviceWithChannels($results);
+
+    $otp = $service->generateAndSend('+1234567890', ['first', 'second']);
+
+    expect($service->verify('+1234567890', $otp))->toBeTrue();
+})->with([
+    'both send' => [['first' => true, 'second' => true]],
+    'only the first sends' => [['first' => true, 'second' => false]],
+    'only the second sends' => [['first' => false, 'second' => true]],
+]);
+
+test('it throws and cancels the code when no channel sends', function () {
+    $this->freezeSecond();
+    $service = serviceWithChannels(['first' => false, 'second' => false]);
+
+    expect(fn () => $service->generateAndSend('+1234567890', ['first', 'second']))
+        ->toThrow(function (OtpNotSentException $e) {
+            expect($e->getMessage())->toContain('first, second')->not->toContain('493817');
+        });
+
+    expect($service->verify('+1234567890', '493817'))->toBeFalse();
+});
+
+test('a code that could not be sent counts towards the sending limit', function () {
+    $service = serviceWithChannels(['first' => false])->rateLimit(1, 15);
+
+    expect(fn () => $service->generateAndSend('+1234567890', 'first'))->toThrow(OtpNotSentException::class);
+    expect(fn () => $service->generateAndSend('+1234567890', 'first'))->toThrow(RateLimitExceededException::class);
+});
+
+test('the exception for an unsent code does not hold the provider key', function () {
+    config(['otp.channels.sms' => ['api_key' => 'secret-key', 'api_url' => 'https://down.test/send']]);
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake(['*' => Http::response(['error' => 'bad key secret-key'], 401)]);
+
+    expect(fn () => (new OtpService())->generateAndSend('+1234567890'))
+        ->toThrow(fn (OtpNotSentException $e) => expect((string) $e)->not->toContain('secret-key'));
 });
 
 test('it cleans up expired and verified otps', function () {

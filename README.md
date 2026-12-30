@@ -103,6 +103,10 @@ $otp = $otpService->length(6)
 $isValid = $otpService->verify('recipient@example.com', $otp);
 ```
 
+`length()`, `expiresIn()` and `rateLimit()` apply only to the calls chained after them. Everything else uses `config/otp.php`. `rateLimit()` also covers checking codes, so chain it before `verify()` too if you change it in code.
+
+**Changed after v0.0.1:** before, they changed the shared service for good. Code such as `$service->rateLimit(2, 15);` that ignores the result no longer has any effect: chain the next call or write `$service = $service->rateLimit(2, 15);`.
+
 ### Channel-Specific Usage
 
 #### Email
@@ -167,6 +171,24 @@ Pass an array of channel names to send the same OTP through more than one channe
 ```php
 $otp = $otpService->generateAndSend('+1234567890', ['sms', 'whatsapp']);
 ```
+
+### When a code can't be sent
+
+If no channel accepts the message, `generateAndSend()` throws `OtpNotSentException` and cancels the code. The request still counts towards the sending limit. If at least one channel accepts it, nothing is thrown.
+
+```php
+use Itsmurumba\Otp\Exceptions\OtpNotSentException;
+
+try {
+    otp()->generateAndSend('+1234567890', ['sms', 'whatsapp']);
+} catch (OtpNotSentException $e) {
+    return back()->withErrors(['phone' => 'We could not send your code. Please try again.']);
+}
+```
+
+The reason is in your log, not in the exception.
+
+**Changed after v0.0.1:** before, `generateAndSend()` returned the code as if it had been sent.
 
 ### OTP Verification
 
