@@ -3,6 +3,7 @@
 namespace Itsmurumba\Otp\Channels;
 
 use Itsmurumba\Otp\Contracts\ChannelInterface;
+use Itsmurumba\Otp\Support\SafeError;
 use Illuminate\Support\Facades\Log;
 
 class HostpinnacleChannel implements ChannelInterface
@@ -22,7 +23,8 @@ class HostpinnacleChannel implements ChannelInterface
 
             // Hostpinnacle takes a comma-separated list, which would send the code to several people
             if (!ctype_digit($mobile)) {
-                throw new \InvalidArgumentException('the recipient is not one phone number');
+                Log::error('Failed to send OTP via Hostpinnacle: the recipient is not one phone number');
+                return false;
             }
 
             $message = $data['message'] ?? "Your OTP code is: {$otp}";
@@ -43,7 +45,7 @@ class HostpinnacleChannel implements ChannelInterface
 
             return true;
         } catch (\Exception $e) {
-            Log::error('Failed to send OTP via Hostpinnacle: ' . $e->getMessage());
+            Log::error('Failed to send OTP via Hostpinnacle: ' . SafeError::describe($e));
             return false;
         }
     }

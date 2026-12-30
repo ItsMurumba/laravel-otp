@@ -3,6 +3,7 @@
 namespace Itsmurumba\Otp\Channels;
 
 use Itsmurumba\Otp\Contracts\ChannelInterface;
+use Itsmurumba\Otp\Support\SafeError;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -23,7 +24,8 @@ class SmsChannel implements ChannelInterface
             $apiUrl = config('otp.channels.sms.api_url');
 
             if (empty($apiKey) || empty($apiUrl)) {
-                throw new \RuntimeException('SMS API credentials are not configured');
+                Log::error('Failed to send OTP via SMS: SMS API credentials are not configured');
+                return false;
             }
 
             $message = $data['message'] ?? "Your OTP code is: {$otp}";
@@ -44,7 +46,7 @@ class SmsChannel implements ChannelInterface
 
             return true;
         } catch (\Exception $e) {
-            Log::error('Failed to send OTP via SMS: ' . $e->getMessage());
+            Log::error('Failed to send OTP via SMS: ' . SafeError::describe($e));
             return false;
         }
     }
