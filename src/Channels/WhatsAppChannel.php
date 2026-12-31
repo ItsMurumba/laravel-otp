@@ -3,6 +3,7 @@
 namespace Itsmurumba\Otp\Channels;
 
 use Itsmurumba\Otp\Contracts\ChannelInterface;
+use Itsmurumba\Otp\Support\SafeError;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -23,7 +24,8 @@ class WhatsAppChannel implements ChannelInterface
             $apiUrl = config('otp.channels.whatsapp.api_url');
             
             if (empty($apiKey) || empty($apiUrl)) {
-                throw new \RuntimeException('WhatsApp API credentials are not configured');
+                Log::error('Failed to send OTP to WhatsApp: WhatsApp API credentials are not configured');
+                return false;
             }
 
             $message = $data['message'] ?? "Your OTP code is: {$otp}";
@@ -46,7 +48,7 @@ class WhatsAppChannel implements ChannelInterface
 
             return true;
         } catch (\Exception $e) {
-            Log::error('Failed to send OTP to WhatsApp: ' . $e->getMessage());
+            Log::error('Failed to send OTP to WhatsApp: ' . SafeError::describe($e));
             return false;
         }
     }

@@ -8,6 +8,7 @@ use Itsmurumba\Otp\Generators\NumericGenerator;
 use Itsmurumba\Otp\Channels\SmsChannel;
 use Itsmurumba\Otp\Models\Otp;
 use Itsmurumba\Otp\Exceptions\InvalidChannelException;
+use Itsmurumba\Otp\Exceptions\OtpNotSentException;
 use Itsmurumba\Otp\Exceptions\RateLimitExceededException;
 use Carbon\Carbon;
 use RuntimeException;
@@ -80,31 +81,34 @@ class OtpService
     }
 
     /**
-     * Set the OTP length
+     * Get a copy of the service with another OTP length. The service is shared, so changing it
+     * would carry over to later calls.
      *
      * @param int $length
      * @return self
      */
     public function length(int $length): self
     {
-        $this->length = $length;
-        return $this;
+        $copy = clone $this;
+        $copy->length = $length;
+        return $copy;
     }
 
     /**
-     * Set the OTP expiration time
+     * Get a copy of the service with another OTP expiration time
      *
      * @param int $minutes
      * @return self
      */
     public function expiresIn(int $minutes): self
     {
-        $this->expiresIn = $minutes;
-        return $this;
+        $copy = clone $this;
+        $copy->expiresIn = $minutes;
+        return $copy;
     }
 
     /**
-     * Set rate limiting parameters
+     * Get a copy of the service with other rate limiting parameters
      *
      * @param int $maxAttempts
      * @param int $decayMinutes
@@ -112,11 +116,12 @@ class OtpService
      */
     public function rateLimit(int $maxAttempts, int $decayMinutes): self
     {
-        $this->rateLimiter->maxAttempts($maxAttempts)
+        $copy = clone $this;
+        $copy->rateLimiter = (clone $this->rateLimiter)->maxAttempts($maxAttempts)
             ->decayMinutes($decayMinutes);
-        $this->verifyRateLimiter->maxAttempts($maxAttempts)
+        $copy->verifyRateLimiter = (clone $this->verifyRateLimiter)->maxAttempts($maxAttempts)
             ->decayMinutes($decayMinutes);
-        return $this;
+        return $copy;
     }
 
     /**
@@ -128,6 +133,7 @@ class OtpService
      * @return string
      * @throws InvalidChannelException
      * @throws RateLimitExceededException
+     * @throws OtpNotSentException When no channel accepted the message
      */
     public function generateAndSend(string $recipient, $channels = null, array $data = []): string
     {
@@ -154,15 +160,23 @@ class OtpService
         // Only the newest code works
         Otp::forIdentifier($recipient)->valid()->update(['expires_at' => Carbon::now()]);
 
-        Otp::create([
+        $otpRecord = Otp::create([
             'identifier' => $recipient,
             'code' => $hash,
             'channel' => implode(',', $channelNames),
             'expires_at' => Carbon::now()->addMinutes($this->expiresIn),
         ]);
 
+        $sent = false;
+
         foreach ($channelNames as $channel) {
-            $this->channels[$channel]->send($recipient, $otp, $data);
+            $sent = $this->channels[$channel]->send($recipient, $otp, $data) || $sent;
+        }
+
+        if (!$sent) {
+            $otpRecord->update(['expires_at' => Carbon::now()->subSecond()]);
+
+            throw new OtpNotSentException('The code could not be sent through: ' . implode(', ', $channelNames) . '.');
         }
 
         return $otp;

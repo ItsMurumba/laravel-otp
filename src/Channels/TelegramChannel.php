@@ -3,6 +3,7 @@
 namespace Itsmurumba\Otp\Channels;
 
 use Itsmurumba\Otp\Contracts\ChannelInterface;
+use Itsmurumba\Otp\Support\SafeError;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -22,7 +23,8 @@ class TelegramChannel implements ChannelInterface
             $botToken = config('otp.channels.telegram.bot_token');
 
             if (empty($botToken)) {
-                throw new \RuntimeException('Telegram bot token is not configured');
+                Log::error('Failed to send OTP to Telegram: Telegram bot token is not configured');
+                return false;
             }
 
             $message = $data['message'] ?? "Your OTP code is: {$otp}";
@@ -42,7 +44,7 @@ class TelegramChannel implements ChannelInterface
 
             return true;
         } catch (\Exception $e) {
-            Log::error('Failed to send OTP to Telegram: ' . $e->getMessage());
+            Log::error('Failed to send OTP to Telegram: ' . SafeError::describe($e));
             return false;
         }
     }

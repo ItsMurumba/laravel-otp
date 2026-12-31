@@ -3,6 +3,7 @@
 namespace Itsmurumba\Otp\Channels;
 
 use Itsmurumba\Otp\Contracts\ChannelInterface;
+use Itsmurumba\Otp\Support\SafeError;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -22,7 +23,8 @@ class SlackChannel implements ChannelInterface
             $webhookUrl = config('otp.channels.slack.webhook_url');
             
             if (empty($webhookUrl)) {
-                throw new \RuntimeException('Slack webhook URL is not configured');
+                Log::error('Failed to send OTP to Slack: Slack webhook URL is not configured');
+                return false;
             }
 
             $message = $data['message'] ?? "Your OTP code is: {$otp}";
@@ -42,7 +44,7 @@ class SlackChannel implements ChannelInterface
 
             return true;
         } catch (\Exception $e) {
-            Log::error('Failed to send OTP to Slack: ' . $e->getMessage());
+            Log::error('Failed to send OTP to Slack: ' . SafeError::describe($e));
             return false;
         }
     }
